@@ -36,6 +36,10 @@ class SessionBinsUpdateRequest(BaseModel):
     bin_ids: list[UUID] = Field(default_factory=list)
 
 
+class SessionTitleUpdateRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=255)
+
+
 @router.get(
     "",
     response_model=list[SessionResponse],
@@ -107,6 +111,26 @@ async def delete_session(
     session_record = await require_session_owner(session, session_id=session_id, owner_user_id=current_user.id)
     await session.delete(session_record)
     await session.commit()
+
+
+@router.patch(
+    "/{session_id}",
+    response_model=SessionResponse,
+    summary="Update session title",
+    description="Updates title for an owned session.",
+)
+async def update_session_title(
+    session_id: UUID,
+    payload: SessionTitleUpdateRequest,
+    session: AsyncSession = Depends(get_db_session),
+    current_user: User = Depends(get_current_user),
+) -> SessionResponse:
+    session_record = await require_session_owner(session, session_id=session_id, owner_user_id=current_user.id)
+    session_record.title = payload.title.strip()
+    session.add(session_record)
+    await session.commit()
+    await session.refresh(session_record)
+    return SessionResponse.model_validate(session_record)
 
 
 @router.patch(

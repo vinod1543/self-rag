@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import TypeVar
 
 from pydantic import BaseModel, ValidationError
@@ -34,7 +35,38 @@ def _extract_json_object(text: str) -> dict:
 
 
 def parse_model_from_text(text: str, model_class: type[ModelT]) -> ModelT:
-    payload = _extract_json_object(text)
+    try:
+        payload = _extract_json_object(text)
+    except ValueError:
+        lowered = (text or "").strip().lower()
+        name = getattr(model_class, "__name__", "")
+
+        if name == "RetrievalDecisionPayload":
+            decision = "retrieve" if "retrieve" in lowered else ("skip" if "skip" in lowered else "retrieve")
+            payload = {"decision": decision, "reason": None}
+        elif name == "QueryRewritePayload":
+            payload = {"rewritten_query": (text or "").strip()}
+        elif name == "RelevanceGradePayload":
+            negative = any(token in lowered for token in ("not relevant", "irrelevant", "no"))
+            positive = any(token in lowered for token in ("relevant", "yes"))
+            relevant = bool(positive and not negative)
+            score = 0.7 if relevant else 0.2
+            match = re.search(r"score\s*[:=]\s*(0(?:\.\d+)?|1(?:\.0+)?)", lowered)
+            if match:
+                try:
+                    score = float(match.group(1))
+                except ValueError:
+                    pass
+            payload = {"relevant": relevant, "score": score}
+        elif name == "HallucinationGradePayload":
+            negative = any(token in lowered for token in ("not grounded", "hallucinat", "unsupported", "no"))
+            positive = any(token in lowered for token in ("grounded", "supported", "yes"))
+            grounded = bool(positive and not negative)
+            reason = (text or "").strip()
+            payload = {"grounded": grounded, "reason": (reason[:240] if reason else None)}
+        else:
+            raise
+
     try:
         return model_class.model_validate(payload)
     except ValidationError as exc:

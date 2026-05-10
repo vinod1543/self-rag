@@ -6,6 +6,7 @@ export type BinRecord = {
   title: string;
   description?: string | null;
   vector_namespace: string;
+  documents_count?: number;
   is_public: boolean;
   current_user_role?: "owner" | "editor" | "viewer" | null;
   member_count?: number;
@@ -131,6 +132,7 @@ export type SessionRecord = {
   title: string;
   initial_bin_ids: string[];
   last_active_bin_ids: string[];
+  created_at?: string;
   access_revoked?: boolean;
 };
 
@@ -179,4 +181,5 @@ export type SessionListItem = {
   id: string;
   title: string;
   lastMessageAt: string | null;
+  messageCount: number;
 };

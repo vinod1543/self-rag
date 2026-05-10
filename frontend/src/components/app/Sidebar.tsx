@@ -1,5 +1,4 @@
-import { useEffect, useRef } from "react";
-import { NavLink, useLocation, useNavigate } from "react-router-dom";
+import { NavLink, useNavigate } from "react-router-dom";
 import { LayoutDashboard, Library, MessageSquare, Clock, Settings, LogOut, Plus } from "lucide-react";
 import { useUser, useClerk } from "@clerk/react";
 import { clsx, type ClassValue } from "clsx";
@@ -29,7 +28,13 @@ export default function Sidebar() {
         
         {/* Brand */}
         <div className="h-20 flex items-center px-6">
-          <span className="font-plus-jakarta font-bold text-xl tracking-tight text-white drop-shadow-sm">Self-RAG</span>
+          <button
+            type="button"
+            onClick={() => navigate("/")}
+            className="font-plus-jakarta font-bold text-xl tracking-tight text-white drop-shadow-sm hover:text-brand-cream/90 transition-colors"
+          >
+            Self-RAG
+          </button>
         </div>
 
         {/* Global Actions */}
@@ -64,19 +69,6 @@ export default function Sidebar() {
             </NavLink>
           ))}
         </nav>
-
-        {/* Storage Bar (Skeleton/Mock for now) */}
-        <div className="px-4 mb-4">
-          <div className="bg-brand-charcoal/40 rounded-xl p-4 border border-white/5">
-            <div className="flex justify-between items-end mb-2">
-              <span className="font-outfit font-medium text-xs text-brand-cream/80">Storage</span>
-              <span className="font-ibm-plex text-[10px] text-brand-cream/60">1.2GB/5GB</span>
-            </div>
-            <div className="h-1.5 w-full bg-brand-charcoal rounded-full overflow-hidden">
-              <div className="h-full bg-brand-clay rounded-full" style={{ width: "24%" }} />
-            </div>
-          </div>
-        </div>
 
         {/* User Profile */}
         <div className="p-4 border-t border-white/10 mt-auto">

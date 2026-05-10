@@ -215,7 +215,8 @@ async def prepare_chat_turn(
             prompt_versions={},
         )
     )
-    await session.flush()
+    # Persist the user message immediately so refreshes/timeouts never lose it.
+    await session.commit()
 
     return PreparedChatTurn(
         chat_session=chat_session,

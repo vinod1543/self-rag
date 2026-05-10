@@ -1,5 +1,5 @@
 import { useSession } from "@clerk/react";
-import { FolderArchive, FileText, MessageSquare, DatabaseIcon, Loader } from "lucide-react";
+import { FolderArchive, FileText, MessageSquare, Loader } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { useBins, useSessions } from "@/hooks/useChat";
 
@@ -19,7 +19,6 @@ export default function DashboardPage() {
     { label: "Total Bins", value: binsLoading ? "-" : totalBins.toString(), icon: FolderArchive },
     { label: "Documents", value: binsLoading ? "-" : totalDocs.toString(), icon: FileText },
     { label: "Chat Sessions", value: sessionsLoading ? "-" : totalSessions.toString(), icon: MessageSquare },
-    { label: "Storage Used", value: "0MB", icon: DatabaseIcon }, // Placeholder until storage API exists
   ];
 
   return (
@@ -30,7 +29,7 @@ export default function DashboardPage() {
       </h1>
 
       {/* Quick Stats Grid */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 md:gap-6 mb-12">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-6 mb-12">
         {stats.map((stat, i) => (
           <div key={i} className="bg-white p-6 rounded-2xl border border-brand-charcoal/5 shadow-sm transition-all duration-300 hover:-translate-y-1 hover:shadow-md flex flex-col justify-between">
             <div className="flex items-center justify-between mb-4">

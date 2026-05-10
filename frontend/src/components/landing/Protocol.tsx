@@ -9,7 +9,7 @@ export default function Protocol() {
   
   useEffect(() => {
     const ctx = gsap.context(() => {
-      const cards = gsap.utils.toArray(".protocol-card");
+      const cards = gsap.utils.toArray<HTMLElement>(".protocol-card");
 
       // For pinning behaviour
       // On mobile, keeping them sequentially stacked is better. On desktop, apply pinning.

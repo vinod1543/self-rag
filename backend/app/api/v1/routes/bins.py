@@ -38,6 +38,7 @@ class BinResponse(BaseModel):
     is_public: bool = False
     current_user_role: str | None = None
     member_count: int = 0
+    documents_count: int = 0
     created_at: datetime | None = None
 
 
@@ -77,10 +78,23 @@ async def _active_member_count(session: AsyncSession, bin_id: UUID) -> int:
     return 0
 
 
+async def _documents_count(session: AsyncSession, bin_id: UUID) -> int:
+    result = await session.execute(select(func.count(Item.id)).where(Item.bin_id == bin_id))
+    if hasattr(result, "scalar_one"):
+        try:
+            return int(result.scalar_one() or 0)
+        except Exception:
+            pass
+    if hasattr(result, "scalar_one_or_none"):
+        return int(result.scalar_one_or_none() or 0)
+    return 0
+
+
 async def _bin_response(session: AsyncSession, bin_record: Bin, role: str | None) -> BinResponse:
     response = BinResponse.model_validate(bin_record)
     response.current_user_role = role
     response.member_count = await _active_member_count(session, bin_record.id)
+    response.documents_count = await _documents_count(session, bin_record.id)
     return response
 
 

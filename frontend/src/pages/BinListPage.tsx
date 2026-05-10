@@ -1,15 +1,32 @@
 import { Search, FolderArchive, Users, Shield, Loader, Plus, X } from "lucide-react";
 import { Link } from "react-router-dom";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useBins, useCreateBin } from "@/hooks/useChat";
+
+type BinFilter = "all" | "owned" | "shared";
 
 export function BinListPage() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [binName, setBinName] = useState("");
   const [binDesc, setBinDesc] = useState("");
+  const [searchTerm, setSearchTerm] = useState("");
+  const [activeFilter, setActiveFilter] = useState<BinFilter>("all");
 
   const { data: bins, isLoading, isError } = useBins();
   const createBinMutation = useCreateBin();
+  const filteredBins = useMemo(() => {
+    const query = searchTerm.trim().toLowerCase();
+    return (bins ?? []).filter((bin) => {
+      const isOwned = bin.current_user_role === "owner";
+      const passesFilter =
+        activeFilter === "all" ? true : activeFilter === "owned" ? isOwned : !isOwned;
+      if (!passesFilter) return false;
+
+      if (!query) return true;
+      const haystack = `${bin.title} ${bin.description ?? ""}`.toLowerCase();
+      return haystack.includes(query);
+    });
+  }, [activeFilter, bins, searchTerm]);
 
   const handleCreateBin = (e: React.FormEvent) => {
     e.preventDefault();
@@ -53,14 +70,43 @@ export function BinListPage() {
            <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-brand-charcoal/40" />
            <input 
              type="text" 
+             value={searchTerm}
+             onChange={(e) => setSearchTerm(e.target.value)}
              placeholder="Search bins by name..." 
              className="w-full bg-white border border-brand-charcoal/10 rounded-xl py-3 pl-11 pr-4 font-outfit text-sm focus:outline-none focus:border-brand-moss/30 focus:ring-1 focus:ring-brand-moss/10 transition-all shadow-sm group-hover:shadow-md"
            />
         </div>
         <div className="flex items-center bg-white border border-brand-charcoal/10 rounded-xl p-1 shadow-sm">
-           <button className="px-4 py-2 bg-brand-cream/80 text-brand-charcoal text-sm font-medium rounded-lg transition-colors">All</button>
-           <button className="px-4 py-2 text-brand-charcoal/60 hover:text-brand-charcoal text-sm font-medium rounded-lg transition-colors">Owned</button>
-           <button className="px-4 py-2 text-brand-charcoal/60 hover:text-brand-charcoal text-sm font-medium rounded-lg transition-colors">Shared with me</button>
+           <button
+             onClick={() => setActiveFilter("all")}
+             className={`px-4 py-2 text-sm font-medium rounded-lg transition-colors ${
+               activeFilter === "all"
+                 ? "bg-brand-cream/80 text-brand-charcoal"
+                 : "text-brand-charcoal/60 hover:text-brand-charcoal"
+             }`}
+           >
+             All
+           </button>
+           <button
+             onClick={() => setActiveFilter("owned")}
+             className={`px-4 py-2 text-sm font-medium rounded-lg transition-colors ${
+               activeFilter === "owned"
+                 ? "bg-brand-cream/80 text-brand-charcoal"
+                 : "text-brand-charcoal/60 hover:text-brand-charcoal"
+             }`}
+           >
+             Owned
+           </button>
+           <button
+             onClick={() => setActiveFilter("shared")}
+             className={`px-4 py-2 text-sm font-medium rounded-lg transition-colors ${
+               activeFilter === "shared"
+                 ? "bg-brand-cream/80 text-brand-charcoal"
+                 : "text-brand-charcoal/60 hover:text-brand-charcoal"
+             }`}
+           >
+             Shared with me
+           </button>
         </div>
       </div>
 
@@ -84,9 +130,17 @@ export function BinListPage() {
              <span>Create Bin</span>
            </button>
         </div>
+      ) : filteredBins.length === 0 ? (
+        <div className="border border-dashed border-brand-charcoal/10 rounded-[2rem] p-12 text-center flex flex-col items-center">
+          <FolderArchive className="w-12 h-12 text-brand-charcoal/20 mb-4" />
+          <h3 className="font-plus-jakarta font-semibold text-lg text-brand-charcoal mb-2">No matching bins</h3>
+          <p className="font-outfit text-brand-charcoal/60 mb-2 max-w-sm">
+            Try a different search or switch filter.
+          </p>
+        </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {bins?.map((bin) => (
+          {filteredBins.map((bin) => (
             <Link to={`/app/bins/${bin.id}`} key={bin.id} className="bg-white rounded-[2rem] border border-brand-charcoal/5 shadow-sm hover:shadow-md transition-all duration-300 hover:-translate-y-1 flex flex-col overflow-hidden relative group cursor-pointer block">
               
               <div className="p-6 pb-0 flex items-start justify-between mb-4">
@@ -116,7 +170,7 @@ export function BinListPage() {
                  <div className="flex items-center gap-4">
                    <div className="flex flex-col">
                      <span className="font-ibm-plex text-[10px] text-brand-charcoal/40 uppercase tracking-widest mb-0.5">Docs</span>
-                     <span className="font-ibm-plex text-sm font-medium text-brand-charcoal">0</span>
+                     <span className="font-ibm-plex text-sm font-medium text-brand-charcoal">{bin.documents_count || 0}</span>
                    </div>
                  </div>
 

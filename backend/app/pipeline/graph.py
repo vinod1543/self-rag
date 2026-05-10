@@ -251,6 +251,38 @@ def _with_node_timeout(
     return _wrapped
 
 
+def _with_node_timeout_allow_failure(
+    *,
+    node_name: str,
+    timeout_ms: int,
+    node_callable: NodeCallable,
+    edge_label: str,
+) -> NodeCallable:
+    """Like _with_node_timeout, but never aborts the full graph.
+
+    Used for best-effort nodes (e.g. hallucination checks). If the node fails, we
+    fall back to the default continuation path so the user still gets an answer.
+    """
+
+    async def _wrapped(state: GraphState) -> dict[str, Any]:
+        started = time.perf_counter()
+        try:
+            with start_span("graph.node", attributes={"node": node_name, "best_effort": True}):
+                result = await asyncio.wait_for(node_callable(state), timeout=max(timeout_ms, 1) / 1000)
+            duration_ms = (time.perf_counter() - started) * 1000
+            metrics.observe("selfrag_graph_node_latency_ms", duration_ms, node=node_name, status="ok")
+            return result
+        except Exception:
+            duration_ms = (time.perf_counter() - started) * 1000
+            metrics.observe("selfrag_graph_node_latency_ms", duration_ms, node=node_name, status="skipped")
+            return {
+                "next_step": NodeOutcome.GENERATE,
+                "edge_transitions": [*state.edge_transitions, edge_label],
+            }
+
+    return _wrapped
+
+
 def _build_compiled_graph(runtime: GraphRuntime):
     config = runtime.pipeline_config
     timeout_ms = config.pipeline.node_timeout_ms
@@ -319,7 +351,15 @@ def _build_compiled_graph(runtime: GraphRuntime):
     )
     builder.add_node(
         "hallucination_grader",
-        cast(Any, _with_node_timeout(node_name="hallucination_grader", timeout_ms=timeout_ms, node_callable=_hallucination_grader)),
+        cast(
+            Any,
+            _with_node_timeout_allow_failure(
+                node_name="hallucination_grader",
+                timeout_ms=timeout_ms,
+                node_callable=_hallucination_grader,
+                edge_label="hallucination_grader:skip_error",
+            ),
+        ),
     )
     builder.add_node("abort", cast(Any, _abort))
 

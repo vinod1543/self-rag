@@ -9,8 +9,8 @@ llm:
     answer_generator: { provider: ollama, model: llama3.2 }
     hallucination_grader: { provider: ollama, model: llama3.2 }
   timeouts_ms:
-    default: 12000
-    generation: 60000
+    default: 30000
+    generation: 120000
   retries:
     transient_max: 1
 
@@ -18,7 +18,7 @@ pipeline:
   rewrite_max_attempts: 3
   hallucination_max_retries: 2
   relevance_threshold: 0.5
-  node_timeout_ms: 30000
+  node_timeout_ms: 120000
   retrieval:
     top_k_per_namespace: 5
     merged_top_n: 10

@@ -30,20 +30,27 @@ type UpdateSessionBinsArgs = {
   binIds: string[];
 };
 
+type UpdateSessionTitleArgs = {
+  sessionId: string;
+  title: string;
+};
+
 const RETRY_MAX = Number(import.meta.env.CHAT_STREAM_RETRY_MAX_ATTEMPTS ?? "5");
 const RETRY_BASE_MS = Number(import.meta.env.CHAT_STREAM_RETRY_BASE_MS ?? "500");
 const mockMode = import.meta.env.VITE_MOCK_API === "true";
 
-const mockBins = [
+const mockBins: BinRecord[] = [
   {
     id: "11111111-1111-1111-1111-111111111111",
     user_id: "00000000-0000-0000-0000-000000000001",
     title: "Policy Bin",
     description: "HR and compliance documents",
     vector_namespace: "ns-policy",
+    documents_count: 3,
     is_public: false,
     current_user_role: "owner" as const,
     member_count: 0,
+    created_at: new Date().toISOString(),
   },
   {
     id: "22222222-2222-2222-2222-222222222222",
@@ -51,9 +58,11 @@ const mockBins = [
     title: "Engineering Bin",
     description: "Architecture notes and runbooks",
     vector_namespace: "ns-engineering",
+    documents_count: 5,
     is_public: true,
     current_user_role: "owner" as const,
     member_count: 0,
+    created_at: new Date().toISOString(),
   },
   {
     id: "33333333-3333-3333-3333-333333333333",
@@ -61,9 +70,11 @@ const mockBins = [
     title: "Product Bin",
     description: "Roadmap, PRDs, and release notes",
     vector_namespace: "ns-product",
+    documents_count: 2,
     is_public: false,
     current_user_role: "viewer" as const,
     member_count: 1,
+    created_at: new Date().toISOString(),
   },
 ];
 
@@ -159,6 +170,7 @@ function toSessionListItem(session: SessionRecord, messages: MessageRecord[]): S
     id: session.id,
     title: session.title,
     lastMessageAt: last ? new Date().toISOString() : null,
+    messageCount: sessionMessages.length,
   };
 }
 
@@ -235,6 +247,7 @@ export function useSessionMessages(sessionId: string | undefined) {
       queryKey: ["messages", sessionId],
       enabled: Boolean(sessionId),
       queryFn: async () => (sessionId ? (mockMessagesBySession[sessionId] ?? []) : []),
+      placeholderData: [],
     });
   }
 
@@ -242,6 +255,7 @@ export function useSessionMessages(sessionId: string | undefined) {
     queryKey: ["messages", sessionId],
     enabled: Boolean(sessionId),
     queryFn: () => apiFetch<MessageRecord[]>(`/api/v1/sessions/${sessionId}/messages`),
+    placeholderData: [],
   });
 }
 
@@ -474,6 +488,39 @@ export function useUpdateSessionBins() {
       apiFetch<SessionRecord>(`/api/v1/sessions/${sessionId}/bins`, {
         method: "PATCH",
         body: { bin_ids: binIds },
+      }),
+    onSuccess: async (_data, vars) => {
+      await queryClient.invalidateQueries({ queryKey: ["session", vars.sessionId] });
+      await queryClient.invalidateQueries({ queryKey: ["sessions"] });
+    },
+  });
+}
+
+export function useUpdateSessionTitle() {
+  const queryClient = useQueryClient();
+
+  if (mockMode) {
+    return useMutation({
+      mutationFn: async ({ sessionId, title }: UpdateSessionTitleArgs) => {
+        const match = mockSessions.find((item) => item.id === sessionId);
+        return {
+          ...(match ?? mockSessions[0]),
+          id: sessionId,
+          title,
+        } as SessionRecord;
+      },
+      onSuccess: async (_data, vars) => {
+        await queryClient.invalidateQueries({ queryKey: ["session", vars.sessionId] });
+        await queryClient.invalidateQueries({ queryKey: ["sessions"] });
+      },
+    });
+  }
+
+  return useMutation({
+    mutationFn: ({ sessionId, title }: UpdateSessionTitleArgs) =>
+      apiFetch<SessionRecord>(`/api/v1/sessions/${sessionId}`, {
+        method: "PATCH",
+        body: { title },
       }),
     onSuccess: async (_data, vars) => {
       await queryClient.invalidateQueries({ queryKey: ["session", vars.sessionId] });

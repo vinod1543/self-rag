@@ -1,13 +1,63 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { Send, Hash, MoreHorizontal, FileText, ChevronDown, Share, Trash2, Loader, PlusCircle } from "lucide-react";
+import { Send, Hash, MoreHorizontal, FileText, ChevronDown, Share, Trash2, Loader, PlusCircle, Pencil } from "lucide-react";
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
-import { useBins, useSessions, useCreateSession, useSession, useSessionMessages, useDeleteSession, useUpdateSessionBins, useChatStream } from "@/hooks/useChat";
+import { useBins, useSessions, useCreateSession, useSession, useSessionMessages, useDeleteSession, useUpdateSessionBins, useUpdateSessionTitle, useChatStream } from "@/hooks/useChat";
 import { useCreateSessionShare } from "@/hooks/useSharing";
+import { MessageContent } from "@/components/MessageContent";
+import { ThinkingPanel } from "@/components/ThinkingPanel";
+import { CitationPanel } from "@/components/CitationPanel";
+import { RetrievalModeBadge } from "@/components/RetrievalModeBadge";
+import { useChatStore } from "@/store/chatStore";
+import type { MessageRecord } from "@/types/chat";
 
 function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
+}
+
+const SESSION_PLACEHOLDER_TITLE = "New Session";
+
+function toTitleCase(value: string): string {
+  return value.replace(/\w\S*/g, (word) => word[0].toUpperCase() + word.slice(1).toLowerCase());
+}
+
+function generateSessionTitleFromMessage(message: string): string {
+  const cleaned = message
+    .toLowerCase()
+    .replace(/[^\w\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (!cleaned) {
+    return "Chat Session";
+  }
+
+  if (cleaned.includes("resume") && cleaned.includes("summary")) {
+    return "Resume Summary";
+  }
+  if (cleaned.includes("cover letter")) {
+    return "Cover Letter Draft";
+  }
+  if (cleaned.includes("interview") && cleaned.includes("question")) {
+    return "Interview Questions";
+  }
+
+  const withoutLead = cleaned.replace(
+    /^(please|can you|could you|would you|help me|i need|i want|give me|give|tell me|show me|what is|how to)\s+/,
+    "",
+  );
+  const stopwords = new Set(["the", "a", "an", "for", "of", "to", "in", "on", "and", "or", "with", "from", "about"]);
+  const keywords = withoutLead
+    .split(" ")
+    .filter((word) => word.length > 2 && !stopwords.has(word))
+    .slice(0, 4);
+
+  if (keywords.length === 0) {
+    return "Chat Session";
+  }
+
+  return toTitleCase(keywords.join(" "));
 }
 
 export function ChatPage() {
@@ -19,6 +69,7 @@ export function ChatPage() {
   const [binsOpen, setBinsOpen] = useState(false);
   const [shareStatus, setShareStatus] = useState<"idle" | "loading" | "copied" | "error">("idle");
   const [selectedBinIds, setSelectedBinIds] = useState<string[]>([]);
+  const [visibleMessages, setVisibleMessages] = useState<MessageRecord[]>([]);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   // Queries
@@ -31,8 +82,16 @@ export function ChatPage() {
   const createSessionMutation = useCreateSession();
   const deleteSessionMutation = useDeleteSession();
   const updateSessionBinsMutation = useUpdateSessionBins();
+  const updateSessionTitleMutation = useUpdateSessionTitle();
   const createShareMutation = useCreateSessionShare();
   const { sendMessage } = useChatStream();
+  const streamStatus = useChatStore((state) => state.status);
+  const draftAssistantText = useChatStore((state) => state.draftAssistantText);
+  const thinkingSteps = useChatStore((state) => state.thinkingSteps);
+  const liveCitations = useChatStore((state) => state.citations);
+  const streamError = useChatStore((state) => state.lastError);
+  const setActiveSession = useChatStore((state) => state.setActiveSession);
+  const resetStreamState = useChatStore((state) => state.resetStreamState);
 
   const selectedBinsLabel = useMemo(() => {
     if (!bins?.length) return "Knowledge Bins";
@@ -47,7 +106,7 @@ export function ChatPage() {
   }, [bins, selectedBinIds]);
 
   const handleNewSession = () => {
-     createSessionMutation.mutate({ title: "New Session" }, {
+     createSessionMutation.mutate({ title: "New Session", initial_bin_ids: [], last_active_bin_ids: [] }, {
         onSuccess: (newSession) => {
            navigate(`/app/chat/${newSession.id}`);
         }
@@ -79,15 +138,27 @@ export function ChatPage() {
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [visibleMessages, draftAssistantText, thinkingSteps.length]);
+
+  useEffect(() => {
+    // Hard reset message view on session switch to prevent cache bleed.
+    setVisibleMessages([]);
+    resetStreamState();
+  }, [sessionId, resetStreamState]);
+
+  useEffect(() => {
+    setVisibleMessages(messages ?? []);
   }, [messages]);
 
   useEffect(() => {
     if (!activeSession) {
+      setActiveSession(null);
       setSelectedBinIds([]);
       return;
     }
+    setActiveSession(activeSession.id);
     setSelectedBinIds(activeSession.last_active_bin_ids ?? []);
-  }, [activeSession?.id]);
+  }, [activeSession?.id, activeSession?.last_active_bin_ids, setActiveSession]);
 
   const toggleBinSelection = (binId: string) => {
     if (!activeSession) return;
@@ -103,11 +174,30 @@ export function ChatPage() {
     const message = input.trim();
     if (!message) return;
     setInput("");
+    if (activeSession.title.trim().toLowerCase() === SESSION_PLACEHOLDER_TITLE.toLowerCase()) {
+      const autoTitle = generateSessionTitleFromMessage(message);
+      if (autoTitle) {
+        updateSessionTitleMutation.mutate({
+          sessionId: activeSession.id,
+          title: autoTitle.length > 80 ? autoTitle.slice(0, 80) : autoTitle,
+        });
+      }
+    }
     await sendMessage({
       sessionId: activeSession.id,
       message,
       binIds: selectedBinIds,
     });
+  };
+
+  const handleRenameSession = () => {
+    if (!activeSession || updateSessionTitleMutation.isPending) return;
+    const nextTitle = window.prompt("Rename session", activeSession.title || "New Session");
+    if (!nextTitle) return;
+    const title = nextTitle.trim();
+    if (!title || title === activeSession.title) return;
+    updateSessionTitleMutation.mutate({ sessionId: activeSession.id, title });
+    setMenuOpen(false);
   };
 
   return (
@@ -203,9 +293,9 @@ export function ChatPage() {
           </div>
           
           <div className="flex items-center gap-3 relative">
-            <span className="font-ibm-plex text-[10px] uppercase font-medium bg-brand-moss/10 text-brand-moss border border-brand-moss/10 px-2.5 py-1 rounded-md shrink-0">
-               {activeSession ? "Grounded" : "Select a session"}
-            </span>
+            <div className="shrink-0">
+              {activeSession ? <RetrievalModeBadge mode={selectedBinIds.length ? "grounded" : "parametric"} /> : null}
+            </div>
             {activeSession && (
                <>
                   <button onClick={() => setMenuOpen(!menuOpen)} className="p-1.5 text-brand-charcoal/40 hover:text-brand-charcoal transition-colors">
@@ -213,6 +303,14 @@ export function ChatPage() {
                   </button>
                   {menuOpen && (
                     <div className="absolute top-10 right-0 w-48 bg-white border border-brand-charcoal/10 rounded-xl shadow-xl z-50 overflow-hidden py-1 animate-in fade-in zoom-in-95 duration-100">
+                      <button
+                        onClick={handleRenameSession}
+                        disabled={updateSessionTitleMutation.isPending}
+                        className="w-full text-left px-4 py-2.5 text-sm font-outfit text-brand-charcoal/80 flex items-center gap-2 hover:bg-brand-cream/40 transition-colors disabled:opacity-60"
+                      >
+                        <Pencil className="w-4 h-4 text-brand-charcoal/50" />
+                        {updateSessionTitleMutation.isPending ? "Renaming..." : "Rename Session"}
+                      </button>
                       <button
                         onClick={handleShareSession}
                         disabled={createShareMutation.isPending}
@@ -251,13 +349,13 @@ export function ChatPage() {
              <div className="flex items-center justify-center py-12 text-brand-charcoal/40">
                 <Loader className="w-6 h-6 animate-spin"/>
              </div>
-          ) : messages?.length === 0 ? (
+          ) : visibleMessages.length === 0 ? (
              <div className="flex items-center justify-center h-full text-brand-charcoal/40 font-outfit text-sm">
                 No messages yet. Send a query below.
              </div>
           ) : (
-            messages?.map((msg, i) => (
-              <div key={i} className={cn("flex w-full", msg.role === "user" ? "justify-end" : "justify-start")}>
+            visibleMessages.map((msg) => (
+              <div key={msg.id} className={cn("flex w-full", msg.role === "user" ? "justify-end" : "justify-start")}>
               <div 
                 className={cn(
                   "max-w-[85%] md:max-w-[75%] rounded-[1.5rem] px-5 py-4",
@@ -267,11 +365,11 @@ export function ChatPage() {
                 )}
               >
                 <div className="font-outfit text-base leading-relaxed text-brand-charcoal text-pretty">
-                  {msg.content}
+                  <MessageContent content={msg.content} />
                 </div>
                 
                 {/* Citations Panel */}
-                {msg.role === "assistant" && msg.citations && (
+                {msg.role === "assistant" && Array.isArray(msg.citations) && msg.citations.length > 0 && (
                   <div className="mt-4 pt-4 border-t border-brand-charcoal/5">
                     <div className="flex items-center gap-2 mb-3">
                        <FileText className="w-4 h-4 text-brand-moss" />
@@ -281,10 +379,10 @@ export function ChatPage() {
                        {msg.citations.map((cite, j) => (
                          <div key={j} className="bg-brand-cream/30 border border-brand-moss/10 rounded-xl p-3 flex flex-col gap-1.5 transition-all hover:bg-brand-cream/50 cursor-pointer">
                             <div className="flex justify-between items-center text-xs font-ibm-plex">
-                               <span className="text-brand-charcoal font-medium truncate pr-4">{cite.doc}</span>
-                               <span className="text-brand-moss/60 shrink-0">{cite.similarity}</span>
+                               <span className="text-brand-charcoal font-medium truncate pr-4">{cite.item_name}</span>
+                               <span className="text-brand-moss/60 shrink-0">{typeof cite.score === "number" ? cite.score.toFixed(2) : ""}</span>
                             </div>
-                            <p className="font-ibm-plex text-[11px] text-brand-charcoal/60 line-clamp-2 leading-relaxed tracking-tight">{cite.chunk}</p>
+                            <p className="font-ibm-plex text-[11px] text-brand-charcoal/60 line-clamp-2 leading-relaxed tracking-tight">{cite.chunk_excerpt}</p>
                          </div>
                        ))}
                     </div>
@@ -294,6 +392,24 @@ export function ChatPage() {
             </div>
             ))
           )}
+
+          {activeSession && (streamStatus === "streaming" || streamStatus === "connecting" || streamStatus === "reconnecting" || draftAssistantText) && (
+            <div className="flex w-full justify-start">
+              <div className="max-w-[85%] md:max-w-[75%] rounded-[1.5rem] px-5 py-4 bg-white border border-brand-charcoal/5 shadow-sm rounded-tl-sm ring-1 ring-black/5">
+                {thinkingSteps.length > 0 ? <ThinkingPanel steps={thinkingSteps} isStreaming={streamStatus !== "idle"} /> : null}
+                <div className="font-outfit text-base leading-relaxed text-brand-charcoal text-pretty mt-2">
+                  {draftAssistantText ? <MessageContent content={draftAssistantText} /> : <span className="text-brand-charcoal/40">Thinking...</span>}
+                </div>
+                {liveCitations.length > 0 ? <CitationPanel citations={liveCitations} /> : null}
+              </div>
+            </div>
+          )}
+
+          {streamStatus === "error" && streamError ? (
+            <div className="text-xs text-red-600 bg-red-50 border border-red-100 rounded-xl px-3 py-2">
+              {streamError.message}
+            </div>
+          ) : null}
           
           {/* Typing Indicator Demo */}
           {/* <div className="flex w-full justify-start mt-4">

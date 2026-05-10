@@ -304,7 +304,7 @@ def _thinking_completed_detail(node_name: str, result: dict[str, Any]) -> str:
     if node_name == "retrieval":
         docs = result.get("retrieved_documents")
         if isinstance(docs, list):
-            return f"Found {len(docs)} document(s) to inspect."
+            return f"Found {len(docs)} chunk(s) to inspect."
         return "Search completed."
     if node_name == "relevance_grader":
         docs = result.get("relevant_documents")
