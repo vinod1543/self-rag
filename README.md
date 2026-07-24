@@ -2,6 +2,10 @@
 
 Phase 3 implementation is in place for ingestion, indexing, and operational status visibility across backend and frontend.
 
+## Want the full project walkthrough?
+
+See the complete architecture, feature, API, and pipeline documentation in [`project_overview.md`](project_overview.md).
+
 ## Frontend Standards
 
 - Every frontend task must use the frontend design skill (`frontend-design`) during implementation.
